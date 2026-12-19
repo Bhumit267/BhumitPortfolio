@@ -166,12 +166,44 @@
       *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
     }
   
-    .welcome {position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:linear-gradient(120deg,#fff1d8,#ffc0ce,#c5dffd); color:#100b13; animation:lift .69s 2.52s cubic-bezier(.72,0,.22,1) forwards;}
-    .welcome b {font:700 clamp(38px,10vw,160px)/1.4 Arial,sans-serif; letter-spacing:-.055em}
-    @keyframes lift {to {transform:translateY(-105%);visibility:hidden}}
-    .opening .hero-copy > *, .opening .hero-copy h1 span:first-child {animation-delay:2.94s}
-    .opening .hero-copy .role {animation-delay:3.12s}
-    .opening .hero-copy .hero-actions {animation-delay:3.24s}
+    /* Keep the hero at its first frame until the curtain starts moving. */
+    .opening .hero-art, .opening .hero-copy > *, .opening .hero-copy h1 span {
+      animation-play-state:paused;
+    }
+    .welcome {
+      position:fixed; inset:0; z-index:100; display:flex; overflow:hidden;
+      --beat:340ms; --exit:calc(7 * var(--beat));
+    }
+    .welcome i {
+      flex:1; margin-right:-1px;
+      background:linear-gradient(90deg,#08070a,#131015 72%,#20181e 99%,#39272f);
+      animation:curtain .85s cubic-bezier(.76,0,.2,1) calc(var(--exit) + var(--n) * 55ms) both;
+    }
+    .welcome::before, .welcome::after {
+      content:""; position:absolute; inset:0; z-index:1;
+      animation:dimGreeting .35s calc(var(--exit) - .28s) forwards;
+    }
+    .welcome::before { background:radial-gradient(ellipse at center,#ed8fa51c,transparent 60%); }
+    .welcome::after {
+      inset:auto 0 0; height:2px; background:linear-gradient(90deg,#884659,#ffc6d4);
+      transform-origin:left; animation:progressLine var(--exit) linear forwards;
+    }
+    .welcome b {
+      position:absolute; inset:0; display:grid; place-items:center; z-index:2;
+      font:500 clamp(22px,2.4vw,40px)/1.5 Arial,sans-serif;
+      text-transform:uppercase; letter-spacing:.23em; padding-left:.23em;
+      color:#ffdae3; text-shadow:0 0 28px #f791ad4d;
+      animation:greet calc(var(--beat) + 90ms) ease-in-out calc(var(--n) * var(--beat)) both;
+    }
+    .welcome b:lang(hi), .welcome b:lang(ja) { letter-spacing:normal; padding:0; }
+    @keyframes greet {
+      from { opacity:0; transform:translateY(.65em); }
+      28%,72% { opacity:1; transform:none; }
+      to { opacity:0; transform:translateY(-.65em); }
+    }
+    @keyframes progressLine { from {transform:scaleX(0)} 95% {opacity:1} to {transform:scaleX(1);opacity:0} }
+    @keyframes dimGreeting { to { opacity:0; } }
+    @keyframes curtain { to { transform:translateY(-101%); } }
     .hero-art canvas {touch-action:pan-y}
     .hero-art.active img {visibility:hidden}
     .hero-foot {z-index:3}
@@ -205,8 +237,6 @@
 .menu {overflow:hidden}
 .menu .bar .social {visibility:hidden}
 button:focus-visible,input:focus-visible,textarea:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
-.welcome b {letter-spacing:0;animation:appear .315s infinite}
-@keyframes appear {from{opacity:.25;transform:translateY(10px)}45%,100%{opacity:1;transform:none}}
 .section-heading {font:600 clamp(35px,5.4vw,88px)/1.08 Arial;letter-spacing:-.06em;text-transform:uppercase;margin:0 0 clamp(45px,6vw,110px)}
 .section-heading em {font-style:normal;color:var(--accent)}
 
@@ -314,7 +344,7 @@ form small {color:var(--muted)}
 }
 @media (prefers-reduced-motion:no-preference) {
   .hero-art { animation:portraitIn 1.35s cubic-bezier(.2,.7,.2,1) backwards; }
-  .opening .hero-art { animation-delay:2.65s; }
+  .hero-art { animation-delay:.06s; }
 }
 @keyframes portraitIn {
   from { opacity:0; transform:translateY(2%) scale(.97); }
@@ -334,7 +364,67 @@ form small {color:var(--muted)}
 }
 </style>
 </head>
-<body id="top"><script>if((!location.hash || location.hash==="#top") && !matchMedia("(prefers-reduced-motion: reduce)").matches)document.body.classList.add("opening")</script>
+<body id="top">
+<script>
+(() => {
+  // Refresh starts a new intro. Keep normal anchor navigation and Back/Forward intact.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    if (location.hash) history.replaceState(history.state, '', location.href.split('#')[0]);
+    window.scrollTo({top:0, behavior:'instant'});
+    window.addEventListener('pageshow', () => {
+      // Chrome can restore the previous offset after pageshow.
+      requestAnimationFrame(() => {
+        window.scrollTo({top:0, behavior:'instant'});
+        history.scrollRestoration = previous;
+      });
+    }, {once:true});
+  }
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  if ((location.hash && location.hash !== '#top') || reduceMotion.matches) return;
+
+  const intro = document.createElement('div');
+  intro.className = 'welcome';
+  intro.setAttribute('aria-hidden','true');
+  function addPart(tag, index) {
+    const part = intro.appendChild(document.createElement(tag));
+    part.style.setProperty('--n', index);
+    return part;
+  }
+  for (let i=0; i<6; i++) addPart('i', i);
+  const greetings = [['en','Hello'],['de','Hallo'],['hi','नमस्ते'],['fr','Bonjour'],
+                     ['ja','こんにちは'],['es','Hola'],['it','Ciao']];
+  greetings.forEach(([lang,word],i) => {
+    const label = addPart('b',i);
+    label.lang = lang;
+    label.textContent = word;
+  });
+  const events = new AbortController();
+  const options = {signal:events.signal};
+  const reveal = () => document.body.classList.remove('opening');
+  function dismiss() {
+    reveal();
+    intro.remove();
+    events.abort();
+    clearTimeout(fallback);
+  }
+  const fallback = setTimeout(dismiss, 4200);
+  intro.addEventListener('animationstart', e => {
+    if (e.animationName === 'curtain') reveal();
+  }, options);
+  intro.addEventListener('animationend', e => {
+    if (e.target === intro.querySelector('i:last-of-type')) dismiss();
+  }, options);
+  intro.addEventListener('click',dismiss,options);
+  document.addEventListener('keydown',dismiss,options);
+  intro.addEventListener('wheel',dismiss,{...options, passive:true});
+  intro.addEventListener('touchmove',dismiss,{...options, passive:true});
+  reduceMotion.addEventListener('change',dismiss,options);
+  document.body.classList.add('opening');
+  document.body.append(intro);
+})();
+</script>
   <a class="skip" href="#main">Skip to content</a>
   <header class="bar">
 <button id="toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false"><canvas aria-hidden="true"></canvas>BP <i></i></button>
@@ -592,24 +682,7 @@ function setupHoverParticles(control) {
     control.addEventListener(event,()=>{hover=false});
   }
 }
-if (document.body.classList.contains('opening')) {
-  const welcome = document.createElement('div');
-  welcome.className = 'welcome';
-  welcome.setAttribute('aria-hidden','true');
-  const greeting = welcome.appendChild(document.createElement('b'));
-  document.body.append(welcome);
-  ['Hello','Hallo','नमस्ते','Bonjour','こんにちは','Hola','Ciao','Hello'].forEach((word,i) => {
-    setTimeout(() => greeting.textContent = word, i*315);
-  });
-  const dismiss = () => {
-    welcome.remove();
-    document.body.classList.remove('opening');
-  };
-  welcome.addEventListener('animationend', () => welcome.remove());
-  welcome.onclick = dismiss;
-  document.addEventListener('keydown', dismiss, {once:true});
-  setTimeout(() => welcome.remove(), 3400);
-}
+
 
 const hero = document.querySelector('.hero');
 const copy = document.querySelector('.hero-copy');
